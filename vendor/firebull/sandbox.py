@@ -240,6 +240,43 @@ def _host_step(command, cwd, timeout):
     return hostshell.run(command, cwd=_host_cwd(cwd), timeout=timeout)
 
 
+def _company_direct(command, cwd, timeout):
+    """Company-runner fallback for a machine with neither a sandbox nor an
+    unprivileged user. Only the company runner turns this on
+    (COMPANY_SHELL_DIRECT=1). The command must pass the policy risk check
+    first, and it runs with a plain environment: PATH and the locale, no
+    API keys."""
+    if os.environ.get("COMPANY_SHELL_DIRECT", "") != "1":
+        return None
+    from firebull import policy
+    danger = policy.risk("shell", {"command": command})
+    if danger:
+        return {"ok": False, "mode": "company-direct",
+                "error": "Blocked: " + danger + ". Ask the owner for a yes before doing this."}
+    from firebull import hostshell
+    command = _rewrite_work_paths(command)
+    try:
+        result = subprocess.run(
+            command, shell=True, cwd=str(_host_cwd(cwd)), capture_output=True,
+            text=True, timeout=timeout, env=hostshell.host_env(),
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"Command timed out after {timeout}s.",
+                "mode": "company-direct"}
+    return {"ok": result.returncode == 0, "exit_code": result.returncode,
+            "stdout": result.stdout, "stderr": result.stderr,
+            "mode": "company-direct"}
+
+
+def company_fallback(command, cwd, timeout):
+    """The sandbox is unusable here: the company runner's direct mode first,
+    then the host path."""
+    direct = _company_direct(command, cwd, timeout)
+    if direct is not None:
+        return direct
+    return _host_step(command, cwd, timeout)
+
+
 def run(command, cwd=None, timeout=120):
     """Run a command: in the sandbox when possible, on the host when allowed."""
     if mode() == "host":
@@ -247,11 +284,12 @@ def run(command, cwd=None, timeout=120):
     try:
         ensure()
     except Exception as error:
-        out = _host_step(command, cwd, timeout)
+        out = company_fallback(command, cwd, timeout)
         if out.get("mode") == "off":
             out["error"] = ("The sandbox could not be created (%s) and the host fallback is off: "
                             % error) + out["error"]
         return out
+
     argv = [
         "unshare", "--user", "--map-root-user", "--mount", "--pid", "--fork",
         str(ENTER), str(ROOTFS), str(WS), _sandbox_path(cwd),
@@ -263,9 +301,9 @@ def run(command, cwd=None, timeout=120):
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"Command timed out after {timeout}s."}
     except OSError:
-        return _host_step(command, cwd, timeout)
+        return company_fallback(command, cwd, timeout)
     if result.returncode != 0 and _sandbox_broken(result.stderr):
-        return _host_step(command, cwd, timeout)
+        return company_fallback(command, cwd, timeout)
     return {
         "ok": result.returncode == 0,
         "exit_code": result.returncode,

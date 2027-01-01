@@ -26,12 +26,14 @@ Answer with JSON only: {"new_cards": [{"for_role": "...", "title": "...", "goal"
 Roles: %s. No text outside the JSON.""" % (MAX_NEW, ", ".join(ORDER))
 
 
-def review(goal: str, chat, board: Board) -> list:
+def review(goal: str, chat, board: Board, memories: list[str] | None = None) -> list:
     """One manager round: the board's lines in, at most MAX_NEW new cards out. A bad answer adds nothing."""
     lines = [card.line() for card in board.all()]
     if not lines:
         return []
     user = (f"Goal: {goal}\n\n" if goal else "") + "\n".join(lines)
+    if memories:
+        user += "\n\nCompany memory:\n" + "\n".join(f"- {row}" for row in memories)
     try:
         parsed = _json_of(chat(SYSTEM, user))
     except (ValueError, json.JSONDecodeError):

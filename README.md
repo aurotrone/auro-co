@@ -157,3 +157,28 @@ python -m company morning           # fresh standup, read out loud (voice/*.mp3)
 After the first round of work the manager (Auro) reads the whiteboard: blocked work gets a
 retry card when another approach could work, thin results get follow-ups, done cards stay
 done. Every card line in the standup carries its effort: steps taken and seconds spent.
+
+### What the company borrows from our other repos
+
+Three capabilities come straight from our own agent family, kept small and file-backed so the
+company runs without a server:
+
+- **Plan flow** (`company/flows.py`, from auro-mind): every goal gets a plan file whose steps
+  track their state with the same marks auro-mind's planning flow uses (`[ ]`, `[→]`, `[✓]`,
+  `[!]`). The planner opens the plan, finished work marks its step, follow-up cards join as new
+  steps, and the standup shows the plan's progress.
+- **Shared memory** (`company/memory.py`, from kun-zero): the company remembers decisions and
+  learnings across runs in one JSON file, recalls what fits the next goal for the manager, and
+  never keeps two copies of one line.
+- **Cron schedule** (`company/schedule.py`, from kunomax): five-field cron jobs over goals.
+
+```
+python -m company schedule add "30 22 * * *" "clear the whiteboard overnight"
+python -m company schedule list
+python -m company daemon
+```
+
+- **Shell that always runs** (`vendor/firebull/sandbox.py`): on a machine where no sandbox can
+  start and no unprivileged user exists (a hosted runner, for example), a safe shell command
+  runs directly with a plain environment (no API keys), after the same risk check as everywhere
+  else. The company runner turns this on itself; set `COMPANY_SHELL_DIRECT=0` to turn it off.
