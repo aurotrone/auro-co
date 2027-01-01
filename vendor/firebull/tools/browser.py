@@ -15,6 +15,14 @@ from pathlib import Path
 from firebull.paths import SHOTS
 from firebull.registry import register
 from firebull.system import apply_libs
+
+# sandbox chromium needs bundled system libs (this machine)
+_libs = Path("/workspace/.cache/chrome-libs/usr/lib/x86_64-linux-gnu")
+if _libs.exists():
+    _cur = os.environ.get("LD_LIBRARY_PATH", "")
+    if str(_libs) not in _cur:
+        os.environ["LD_LIBRARY_PATH"] = f"{_libs}:{_cur}" if _cur else str(_libs)
+
 import urllib.parse
 
 _local = threading.local()
