@@ -20,7 +20,10 @@ from pathlib import Path
 from firebull.llm import LLM, LLMError
 
 from . import personas
-from .board import STANDUP_DIR, Board, Card, now
+from .board import ROOT, STANDUP_DIR, Board, Card, now
+from firebull.env import load_env  # the engine's own loader; the repo-root .env carries the keys
+
+load_env(str(ROOT / ".env"))
 from .bridge import FirebullWorker, run_card_text, workers_by_role
 from .planner import plan
 
