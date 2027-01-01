@@ -14,17 +14,20 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import time
 from datetime import date
 from pathlib import Path
 
 from firebull.llm import LLM, LLMError
 
 from . import personas
-from .board import ROOT, STANDUP_DIR, Board, Card, now
+from .board import LOG_DIR, ROOT, STANDUP_DIR, Board, Card, now
 from firebull.env import load_env  # the engine's own loader; the repo-root .env carries the keys
 
 load_env(str(ROOT / ".env"))
 from .bridge import FirebullWorker, run_card_text, workers_by_role
+from .manager import review
+from .voice import speak
 from .planner import plan
 
 AT_ONCE = max(1, int(os.environ.get("COMPANY_WORKERS") or 2))
@@ -51,10 +54,15 @@ async def execute(board: Board, cards: list[Card], llm=None) -> None:
         worker = workers[role]
         board.claim(card.id, personas.by_role(role)["name"])
         run = _standalone_run(card, role)
+        started = time.perf_counter()
         async with gate:
             decision = await worker.decide(run)
+        seconds = int(time.perf_counter() - started)
+        log_path = LOG_DIR / f"{personas.by_role(role)['name'].lower()}-{run.id.hex[:8]}.log"
+        steps = sum(1 for _ in log_path.open(encoding="utf-8", errors="ignore")) if log_path.exists() else 0
         ok = not decision.answer.strip().lower().startswith("blocked")
-        board.finish(card.id, ok, decision.answer[:4000], "" if ok else "the worker could not finish; see the log")
+        effort = f" ({steps} steps, {seconds}s)" if steps else ""
+        board.finish(card.id, ok, decision.answer[:4000] + effort, "" if ok else "the worker could not finish; see the log")
 
     await asyncio.gather(*(one(c) for c in cards))
 
@@ -78,6 +86,10 @@ async def run_company(goal: str) -> str:
     cards = plan(goal, chat)
     board.add(cards)
     await execute(board, cards)
+    extra = review(goal, chat, board)  # the manager reads the board, may hand out follow-up work
+    if extra:
+        board.add(extra)
+        await execute(board, extra)
     report = standup(board, chat)
     return report
 
@@ -106,7 +118,7 @@ def standup(board: Board, chat=None) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="company", description="run the company: plan, work, standup")
-    parser.add_argument("command", choices=["run", "overnight", "status", "standup"])
+    parser.add_argument("command", choices=["run", "overnight", "status", "standup", "morning"])
     parser.add_argument("goal", nargs="*", help="the founder's goal, for `run`")
     args = parser.parse_args()
     board = Board()
@@ -115,6 +127,12 @@ def main() -> None:
         return
     if args.command == "standup":
         print(standup(board))
+        return
+    if args.command == "morning":
+        text = standup(board, engine_chat())
+        audio = speak(text, STANDUP_DIR / f"{date.today():%Y-%m-%d}.mp3")
+        print(text)
+        print(f"[voice] {audio}" if audio else "[voice] no speech engine found: pip install gtts, or apt install espeak-ng")
         return
     if args.command == "run":
         goal = " ".join(args.goal).strip()
@@ -128,6 +146,10 @@ def main() -> None:
             print("nothing open on the whiteboard; run `python -m company run \"goal\"` first")
             return
         asyncio.run(execute(board, cards))
+        extra = review("", engine_chat(), board)
+        if extra:
+            board.add(extra)
+            asyncio.run(execute(board, extra))
         print(standup(board, engine_chat()))
 
 

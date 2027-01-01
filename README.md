@@ -151,4 +151,9 @@ The execution plane is live: a goal in, cards on the whiteboard, six workers (Ri
 
 ```
 python -m company run "ship the landing page this week"
+python -m company morning           # fresh standup, read out loud (voice/*.mp3)
 ```
+
+After the first round of work the manager (Auro) reads the whiteboard: blocked work gets a
+retry card when another approach could work, thin results get follow-ups, done cards stay
+done. Every card line in the standup carries its effort: steps taken and seconds spent.
