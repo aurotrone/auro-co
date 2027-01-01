@@ -166,7 +166,7 @@ def _run(tool, args):
 def connect_mcp():
     """After tools load, connect mcp.json servers so their tools join the registry."""
     try:
-        from agent import mcp
+        from firebull import mcp
 
         return mcp.connect_all()
     except Exception:
@@ -193,7 +193,7 @@ def call(name, args, gate=True):
         args = {}
     if gate:
         try:
-            from agent import policy
+            from firebull import policy
 
             allowed, why = policy.check(name, args)
         except Exception as error:  # a broken gate must never open

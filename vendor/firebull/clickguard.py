@@ -185,7 +185,7 @@ def ask_owner_key(page, key):
     if not why:
         return True, ""
     try:
-        from agent import policy
+        from firebull import policy
 
         allowed = policy.ask(why, tool="browser key")
     except Exception as error:  # a broken gate must never open
@@ -206,7 +206,7 @@ def ask_owner(page, args, click=None):
     if not why:
         return True, ""
     try:
-        from agent import policy
+        from firebull import policy
 
         target = ""
         try:

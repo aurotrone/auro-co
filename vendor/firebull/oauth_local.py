@@ -211,7 +211,7 @@ def finish(state=None, wait_s=0):
                      "refresh_token": tokens.get("refresh_token", ""),
                      "expires_at": int(time.time()) + int(tokens.get("expires_in", 3600)),
                      "scope": tokens.get("scope", "")}
-            from agent import integrations as I
+            from firebull import integrations as I
 
             saved = I.connect(slug, creds, "default", "firebull")
             return {"ok": True, "provider": "firebull", "slug": slug, "saved": saved,
@@ -223,7 +223,7 @@ def finish(state=None, wait_s=0):
 
 def refresh(slug, account="default"):
     """Use the stored refresh token to get a new access token."""
-    from agent import integrations as I
+    from firebull import integrations as I
 
     prov = PROVIDERS.get(slug)
     if not prov:
