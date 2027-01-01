@@ -144,3 +144,11 @@ Code, docs, design, bug reports and ideas all help. Start with [CONTRIBUTING.md]
 ## Licence
 
 [Apache 2.0](LICENSE): use it, change it and ship it, also commercially. See [NOTICE](NOTICE).
+
+## Running the company
+
+The execution plane is live: a goal in, cards on the whiteboard, six workers (Riya, Karan, Sara, Dev, Maya, Simran) carrying them out through the FireBull engine, and a standup out. See [Execution_plane.md](Execution_plane.md).
+
+```
+python -m company run "ship the landing page this week"
+```

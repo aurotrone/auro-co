@@ -64,6 +64,9 @@ ROLES = {
     "Researcher": "research: markets, competitors, papers, patents, and writing down what was found",
     "GTM": "sales and marketing: leads, customers, outreach, replies, CRM",
     "Product manager": "product: feedback, requirements, roadmap",
+    "Engineer": "engineering: code, scripts, repos, builds, and the sandbox they run in",
+    "Customer success": "customer success: onboarding, support replies, follow-ups",
+    "Finance": "finance: costs, invoices, budgets, what a decision costs",
 }
 
 

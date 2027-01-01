@@ -1,0 +1,132 @@
+"""Runs the company. A goal in, work out: plan, cards, workers, whiteboard, standup.
+
+    python -m company run "ship the landing page this week"
+    python -m company overnight        # every open and blocked card gets another try, then the standup
+    python -m company status           # the whiteboard
+    python -m company standup          # the report of what the team did
+
+Works without the server: the board is a file, the engine reads its own .env.
+With the server up, the same workers register in infra/workers/worker.py.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+from datetime import date
+from pathlib import Path
+
+from firebull.llm import LLM, LLMError
+
+from . import personas
+from .board import STANDUP_DIR, Board, Card, now
+from .bridge import FirebullWorker, run_card_text, workers_by_role
+from .planner import plan
+
+AT_ONCE = max(1, int(os.environ.get("COMPANY_WORKERS") or 2))
+
+
+def engine_chat():
+    """The engine's model, as a plain callable for the planner and the standup."""
+    llm = LLM()
+
+    def chat(system: str, user: str) -> str:
+        answer = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
+        return answer.get("content") or ""
+
+    return chat
+
+
+async def execute(board: Board, cards: list[Card], llm=None) -> None:
+    """Every card goes to its worker; two at once unless COMPANY_WORKERS says otherwise."""
+    workers = workers_by_role()
+    gate = asyncio.Semaphore(AT_ONCE)
+
+    async def one(card: Card) -> None:
+        role = card.for_role if card.for_role in personas.PERSONAS else personas.DEFAULT_ROLE
+        worker = workers[role]
+        board.claim(card.id, personas.by_role(role)["name"])
+        run = _standalone_run(card, role)
+        async with gate:
+            decision = await worker.decide(run)
+        ok = not decision.answer.strip().lower().startswith("blocked")
+        board.finish(card.id, ok, decision.answer[:4000], "" if ok else "the worker could not finish; see the log")
+
+    await asyncio.gather(*(one(c) for c in cards))
+
+
+def _standalone_run(card: Card, role: str):
+    """The smallest Run the runtime protocol allows, for a card that came from the file board."""
+    from uuid import uuid4
+    from datetime import UTC, datetime
+
+    from agent.agents.shared.run import PastStep, Run
+
+    return Run(tenant_id=uuid4(), id=uuid4(), agent_id=uuid4(), role=role,
+               task=f"Card: {card.title}\nGoal: {card.goal}\nDone when: {', '.join(card.done_when)}"
+                    + (f"\nDeadline: {card.deadline}" if card.deadline else ""),
+               steps=[], asked_at=datetime.now(UTC))
+
+
+async def run_company(goal: str) -> str:
+    board = Board()
+    chat = engine_chat()
+    cards = plan(goal, chat)
+    board.add(cards)
+    await execute(board, cards)
+    report = standup(board, chat)
+    return report
+
+
+def standup(board: Board, chat=None) -> str:
+    """What the founder reads in the morning: the state of every card, in plain words."""
+    lines = [c.line() for c in board.all()]
+    head = f"# Company standup, {date.today():%d %B %Y}\n\n"
+    if chat is None or not board.all():
+        body = "\n".join(f"- {line}" for line in lines) or "- the whiteboard is empty"
+    else:
+        try:
+            body = chat(
+                "You write the morning standup of a small AI company for its founder. "
+                "Short, plain, no hype: what got done, what is blocked and why, what is next. "
+                "Every claim comes from the lines below; do not invent anything.",
+                "\n".join(lines))
+        except LLMError:
+            body = "\n".join(f"- {line}" for line in lines)
+    text = head + body + "\n"
+    STANDUP_DIR.mkdir(parents=True, exist_ok=True)
+    path = STANDUP_DIR / f"{date.today():%Y-%m-%d}.md"
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="company", description="run the company: plan, work, standup")
+    parser.add_argument("command", choices=["run", "overnight", "status", "standup"])
+    parser.add_argument("goal", nargs="*", help="the founder's goal, for `run`")
+    args = parser.parse_args()
+    board = Board()
+    if args.command == "status":
+        print(board.summary())
+        return
+    if args.command == "standup":
+        print(standup(board))
+        return
+    if args.command == "run":
+        goal = " ".join(args.goal).strip()
+        if not goal:
+            raise SystemExit("give the goal: python -m company run \"...\"")
+        print(asyncio.run(run_company(goal)))
+        return
+    if args.command == "overnight":
+        cards = board.pending()
+        if not cards:
+            print("nothing open on the whiteboard; run `python -m company run \"goal\"` first")
+            return
+        asyncio.run(execute(board, cards))
+        print(standup(board, engine_chat()))
+
+
+if __name__ == "__main__":
+    main()

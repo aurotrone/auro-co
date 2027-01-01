@@ -59,7 +59,14 @@ def make_team(pool: Pool) -> tuple[Agent, list[Coroutine[Any, Any, None]]]:
         return NotSetUp(missing), []
     policy = Policy(os.environ.get("POLICY_URL") or "http://127.0.0.1:8090", os.environ["POLICY_TOKEN"])
     brain = Brain(policy, os.environ["OPENAI_API_KEY"])
-    return Team({"Manager": Manager(policy, brain, Whiteboard(pool))}), [brain.keep_warm()]
+    agents: dict[str, Agent] = {"Manager": Manager(policy, brain, Whiteboard(pool))}
+    if os.environ.get("COMPANY_WORKERS", "1") != "0":
+        try:  # the six workers of the company, run by the FireBull engine (company/bridge.py)
+            from company.bridge import workers_by_role
+            agents.update(workers_by_role())
+        except Exception as error:
+            logging.warning("company workers did not load: %s", error)
+    return Team(agents), [brain.keep_warm()]
 
 
 async def connect() -> Client:
